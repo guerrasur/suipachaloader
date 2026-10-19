@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Suipacha Loader — Gestor de Pedidos</title>
   <link rel="icon" href="/icon.ico" />
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <h1>🥗 <span id="local-name"></span>Suipacha Loader <span class="app-version" id="app-version"></span></h1>
+    <h1><span>🥗 <span id="local-name"></span>Suipacha Loader</span> <span class="app-version" id="app-version"></span></h1>
     <nav class="tabs">
       <button data-tab="pedidos" class="active">Pedidos</button>
       <button data-tab="carta">Carta</button>
@@ -18,6 +19,11 @@
       <button data-tab="judiciales" title="Servicio en construcción">Cierre Judiciales</button>
       <button data-tab="config">Configuración</button>
     </nav>
+    <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Modo oscuro" aria-pressed="false" title="Cambiar modo claro / oscuro">
+      <svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13Z"/></svg>
+      <svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <span id="theme-label">Modo oscuro</span>
+    </button>
   </header>
 
   <main>
