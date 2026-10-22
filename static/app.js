@@ -2526,15 +2526,22 @@ async function openFacturacion() {
       const filas = d.items.map((it) =>
         `<li><b>${it.cantidad}</b> ${escapeHtml(it.nombre)}</li>`).join("");
       const envios = d.envios > 0
-        ? `<li class="fact-envio"><b>${d.envios}</b> ${d.envios === 1 ? "envío" : "envíos"}</li>` : "";
+        ? `<li class="fact-envio"><b>${d.envios}</b> ${d.envios === 1 ? "envío cobrado" : "envíos cobrados"} · ${money(d.importe_envios)}</li>` : "";
       return `
         <div class="fact-col ${completo ? "fact-col-done" : ""}">
           <div class="fact-head">${escapeHtml(m)}</div>
           <ul class="fact-list">${filas}${envios}</ul>
+          <p class="muted fact-breakdown">Platos: ${money(d.subtotal_items)}<br>
+            Envíos cobrados: ${money(d.importe_envios)}<br>
+            Descuentos: −${money(d.descuentos)}</p>
           <div class="fact-foot">
             <span>${d.facturados}/${d.pedidos} facturado${d.pedidos === 1 ? "" : "s"}</span>
-            <span>${money(d.total)}</span>
+            <span>A facturar: ${money(d.total)}</span>
           </div>
+          <p class="muted fact-breakdown">Total del día: ${money(d.total_dia)} (incluye lo ya facturado)</p>
+          ${d.detalle.length ? `<details class="fact-breakdown"><summary>Ver pedidos pendientes (${d.detalle.length})</summary>
+            <ul>${d.detalle.map((p) => `<li>#${p.numero ?? p.id} ${escapeHtml(p.cliente)} · ${money(p.total)}</li>`).join("")}</ul>
+          </details>` : ""}
           <div class="fact-actions">
             <button type="button" class="btn ${completo ? "secondary" : "ok"} sm fact-marcar" data-metodo="${escapeHtml(m)}" ${completo ? "disabled" : ""}>
               ${completo ? "✅ Ya facturado" : "✅ Marcar facturado"}

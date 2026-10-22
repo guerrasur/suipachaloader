@@ -75,5 +75,40 @@ def test_facturacion_excluye_ya_facturados(client):
     assert ef["facturados"] == 1
     assert ef["envios"] == 0                                   # el envío ya facturado no cuenta
     assert ef["items"] == [{"nombre": "Milanesa", "cantidad": 1}]  # sólo el pendiente
-    assert ef["total"] == 23000                                # sigue sumando para el total del día
+    assert ef["total"] == 10000                                # sólo lo pendiente
+    assert ef["total_dia"] == 23000
     assert pendiente["id"] != facturado["id"]
+
+
+def test_facturacion_envio_cero_retiros_descuentos_y_anulados(client):
+    _crear(client, "Efectivo", 10000, tipo="Envío", costo_envio=0)
+    _crear(client, "Efectivo", 10000, tipo="Reserva", costo_envio=3000)
+    _crear(client, "Efectivo", 10000, tipo="Envío", costo_envio=3000,
+           descuento_tipo="porcentaje", descuento_valor=10)
+    _crear(client, "Efectivo", 10000, tipo="Envío", costo_envio=3000,
+           no_cobrar_envio=True, descuento_tipo="monto", descuento_valor=10000)
+    anulado = _crear(client, "Efectivo", 99999, tipo="Envío", costo_envio=3000)
+    client.post(f"/api/pedidos/{anulado['id']}/anular")
+
+    ef = client.get(f"/api/facturacion?fecha={FECHA}").json()["por_metodo"]["Efectivo"]
+    assert ef["envios"] == 1
+    assert ef["subtotal_items"] == 40000
+    assert ef["importe_envios"] == 3000
+    assert ef["descuentos"] == 11000
+    assert ef["total"] == 32000
+    assert sum(p["total"] for p in ef["detalle"]) == ef["total"]
+    assert len(ef["detalle"]) == 4
+
+
+def test_cierre_por_metodo_deja_solo_pendientes_y_es_idempotente(client):
+    _crear(client, "Efectivo", 10000, tipo="Envío", costo_envio=3000)
+    _crear(client, "Transferencia", 12000)
+    for _ in range(2):
+        client.post(f"/api/pedidos/facturar-dia?fecha={FECHA}&metodo_pago=Efectivo")
+        r = client.get(f"/api/facturacion?fecha={FECHA}").json()["por_metodo"]
+        ef = r["Efectivo"]
+        assert ef["total"] == 0
+        assert ef["total_dia"] == 13000
+        assert ef["items"] == ef["detalle"] == []
+        assert ef["envios"] == ef["importe_envios"] == ef["descuentos"] == 0
+        assert r["Transferencia"]["total"] == 12000

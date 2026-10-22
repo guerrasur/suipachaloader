@@ -438,7 +438,8 @@ tbody tr.fila-elegida > td { background: var(--hover-bg); }
 .fact-list li b { color: var(--brand); font-size: 1.05rem; margin-right: .2rem; }
 .fact-list li.fact-envio { color: var(--warn); }
 .fact-list li.fact-envio b { color: var(--warn); }
-.fact-foot { display: flex; justify-content: space-between; padding: .5rem .8rem; border-top: 1px solid var(--line); font-weight: 700; background: var(--panel); }
+.fact-foot { display: flex; flex-wrap: wrap; gap: .3rem .6rem; justify-content: space-between; padding: .5rem .8rem; border-top: 1px solid var(--line); font-weight: 700; background: var(--panel); }
+.fact-breakdown { margin: .6rem .8rem; overflow-wrap: anywhere; }
 .fact-actions { padding: .6rem .8rem; border-top: 1px solid var(--line); text-align: center; }
 .fact-actions .btn { width: 100%; }
 /* Columna ya facturada por completo: se apaga visualmente para distinguirla

@@ -18,6 +18,7 @@ from ..excel_export import (
 )
 from ..models import Pedido, PlatoDia, PlatoDiaItem, RepartidorDia
 from ..schemas import ConfigIn, PlatoDiaIn, RepartidoresDiaIn
+from ..totales import calcular_total, monto_descuento, monto_envio, subtotal_items
 
 router = APIRouter(prefix="/api", tags=["meta"])
 
@@ -92,13 +93,16 @@ def facturacion(fecha: date | None = None, db: Session = Depends(get_db)):
 
     def bucket(metodo: str) -> dict:
         return acum.setdefault(
-            metodo, {"items": {}, "envios": 0, "pedidos": 0, "facturados": 0, "total": 0.0}
+            metodo, {"items": {}, "envios": 0, "pedidos": 0, "facturados": 0,
+                     "total": 0.0, "total_dia": 0.0, "subtotal_items": 0.0,
+                     "importe_envios": 0.0, "descuentos": 0.0, "detalle": []}
         )
 
     for p in pedidos:
         b = bucket(p.metodo_pago)
         b["pedidos"] += 1
-        b["total"] += p.total
+        total = calcular_total(p)
+        b["total_dia"] += total
         if p.facturado:
             b["facturados"] += 1
             # Ya facturado: no vuelve a figurar en la lista de ítems/envíos
@@ -108,7 +112,14 @@ def facturacion(fecha: date | None = None, db: Session = Depends(get_db)):
         # Envío facturable: tipo "Envío" que efectivamente se cobra. Los
         # marcados "no cobrar envío" no se facturan, así que no se cuentan
         # (si no, al facturar se les sumaba igual el costo del envío).
-        if p.tipo == "Envío" and not p.no_cobrar_envio:
+        envio = monto_envio(p)
+        b["total"] += total
+        b["subtotal_items"] += subtotal_items(p)
+        b["importe_envios"] += envio
+        b["descuentos"] += monto_descuento(p)
+        b["detalle"].append({"id": p.id, "numero": p.numero,
+                             "cliente": p.cliente_nombre, "total": total})
+        if envio > 0:
             b["envios"] += 1
         for it in p.items:
             nombre = (it.nombre or "").strip() or "(sin nombre)"
@@ -129,6 +140,11 @@ def facturacion(fecha: date | None = None, db: Session = Depends(get_db)):
             "pedidos": b["pedidos"],
             "facturados": b["facturados"],
             "total": round(b["total"], 2),
+            "total_dia": round(b["total_dia"], 2),
+            "subtotal_items": round(b["subtotal_items"], 2),
+            "importe_envios": round(b["importe_envios"], 2),
+            "descuentos": round(b["descuentos"], 2),
+            "detalle": sorted(b["detalle"], key=lambda p: p["id"]),
         }
 
     return {
