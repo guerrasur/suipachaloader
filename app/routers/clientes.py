@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Cliente, CuentaCliente, Pedido
-from ..schemas import ClienteIn, ClienteOut
+from ..schemas import ClienteIn, ClienteOut, UltimoPedidoCliente
 
 router = APIRouter(prefix="/api/clientes", tags=["clientes"])
 
@@ -21,8 +21,11 @@ def agenda(db: Session = Depends(get_db)):
 @router.get("", response_model=list[ClienteOut])
 def listar(q: str = "", db: Session = Depends(get_db)):
     # Nombre y dirección identifican al cliente en los pedidos históricos.
-    ultimo_pago = (
-        select(Pedido.metodo_pago)
+    # Se toma el último pedido no anulado y de ahí se precargan medio de
+    # pago, tipo, envío y descuento (siempre lo más reciente, sin guardar
+    # copias aparte que puedan quedar desactualizadas).
+    ultimo_id = (
+        select(Pedido.id)
         .where(
             Pedido.cliente_nombre == Cliente.nombre,
             Pedido.cliente_direccion == Cliente.direccion,
@@ -33,7 +36,7 @@ def listar(q: str = "", db: Session = Depends(get_db)):
         .correlate(Cliente)
         .scalar_subquery()
     )
-    query = db.query(Cliente, ultimo_pago)
+    query = db.query(Cliente, ultimo_id)
     if q:
         like = f"%{q}%"
         query = query.filter(
@@ -44,10 +47,26 @@ def listar(q: str = "", db: Session = Depends(get_db)):
             )
         )
     # Nunca asumir que un nombre es único: se ordena por nombre + dirección.
-    return [
-        ClienteOut.model_validate(cliente).model_copy(update={"ultimo_metodo_pago": pago})
-        for cliente, pago in query.order_by(Cliente.nombre, Cliente.direccion).limit(20).all()
-    ]
+    filas = query.order_by(Cliente.nombre, Cliente.direccion).limit(20).all()
+    ids = {pid for _, pid in filas if pid is not None}
+    pedidos = {p.id: p for p in db.query(Pedido).filter(Pedido.id.in_(ids))} if ids else {}
+    resultado = []
+    for cliente, pid in filas:
+        out = ClienteOut.model_validate(cliente)
+        ultimo = pedidos.get(pid)
+        if ultimo is not None:
+            out = out.model_copy(update={
+                "ultimo_metodo_pago": ultimo.metodo_pago,
+                "ultimo_pedido": UltimoPedidoCliente(
+                    tipo=ultimo.tipo,
+                    costo_envio=ultimo.costo_envio or 0.0,
+                    no_cobrar_envio=bool(ultimo.no_cobrar_envio),
+                    descuento_tipo=ultimo.descuento_tipo,
+                    descuento_valor=ultimo.descuento_valor or 0.0,
+                ),
+            })
+        resultado.append(out)
+    return resultado
 
 
 @router.post("", response_model=ClienteOut)
