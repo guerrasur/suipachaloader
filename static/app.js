@@ -743,10 +743,23 @@ setupAutocomplete("f-cliente", "ac-cliente", async (q) => {
       $("f-vuelto").value = "";
       toggleVuelto();
       reapplyPrices();
-      if (c.descuento_tipo) {
-        $("f-desc-tipo").value = c.descuento_tipo;
-        $("f-desc-valor").value = c.descuento_valor;
+      // Condiciones del último pedido (tipo, envío y descuento). Si el
+      // cliente todavía no tiene pedidos, manda el descuento de su ficha.
+      const u = c.ultimo_pedido;
+      if (u) {
+        $("f-tipo").value = u.tipo;
+        $("f-no-envio").checked = !!u.no_cobrar_envio;
+        if (u.tipo === "Envío" && u.costo_envio > 0) $("f-envio").value = u.costo_envio;
+        $("f-desc-tipo").value = u.descuento_tipo || "";
+        $("f-desc-valor").value = u.descuento_tipo ? u.descuento_valor : 0;
+      } else {
+        // Sin historial: valores por defecto (no arrastrar los de otro cliente).
+        $("f-no-envio").checked = false;
+        $("f-envio").value = _cfgCache ? _cfgCache.costo_envio_default : 3000;
+        $("f-desc-tipo").value = c.descuento_tipo || "";
+        $("f-desc-valor").value = c.descuento_tipo ? c.descuento_valor : 0;
       }
+      toggleEnvio(); checkHoraLimite();
       recalc();
     },
   }));

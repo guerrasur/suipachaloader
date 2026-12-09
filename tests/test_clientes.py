@@ -92,3 +92,37 @@ def test_autocomplete_ultimo_pago_por_cliente(client):
         p.metodo_pago = "Efectivo"
         db.commit()
     assert client.get("/api/clientes?q=Calle 1").json()[0]["ultimo_metodo_pago"] == "Efectivo"
+
+
+def test_autocomplete_recuerda_envio_y_descuento_del_ultimo_pedido(client):
+    from datetime import datetime
+    from app.database import SessionLocal
+    from app.models import Pedido
+
+    _crear(client, nombre="Beto", direccion="Calle 9", descuento_tipo="porcentaje", descuento_valor=10)
+    _crear(client, nombre="Sin Pedidos", descuento_tipo="monto", descuento_valor=500)
+    with SessionLocal() as db:
+        db.add_all([
+            Pedido(cliente_nombre="Beto", cliente_direccion="Calle 9", tipo="Envío", costo_envio=3000,
+                   no_cobrar_envio=False, descuento_tipo="porcentaje", descuento_valor=10,
+                   hora_pedido=datetime(2026, 1, 1)),
+            Pedido(cliente_nombre="Beto", cliente_direccion="Calle 9", tipo="Envío", costo_envio=4500,
+                   no_cobrar_envio=True, descuento_tipo=None, descuento_valor=0,
+                   metodo_pago="QR", hora_pedido=datetime(2026, 1, 2)),
+            # Anulado: no cuenta aunque sea el más reciente.
+            Pedido(cliente_nombre="Beto", cliente_direccion="Calle 9", tipo="Reserva", costo_envio=0,
+                   descuento_tipo="monto", descuento_valor=999, anulado=True,
+                   hora_pedido=datetime(2026, 1, 3)),
+        ])
+        db.commit()
+    beto = client.get("/api/clientes?q=Beto").json()[0]
+    assert beto["ultimo_metodo_pago"] == "QR"
+    assert beto["ultimo_pedido"] == {
+        "tipo": "Envío", "costo_envio": 4500, "no_cobrar_envio": True,
+        "descuento_tipo": None, "descuento_valor": 0,
+    }
+    # El descuento de la ficha se mantiene; el front decide con ultimo_pedido.
+    assert beto["descuento_tipo"] == "porcentaje"
+    nuevo = client.get("/api/clientes?q=Sin Pedidos").json()[0]
+    assert nuevo["ultimo_pedido"] is None
+    assert nuevo["descuento_tipo"] == "monto"

@@ -69,10 +69,22 @@ class ClienteIn(BaseModel):
     _v_val = field_validator("descuento_valor")(_no_negativo)
 
 
+class UltimoPedidoCliente(BaseModel):
+    """Condiciones del último pedido no anulado del cliente (para precargar)."""
+
+    tipo: str
+    costo_envio: float
+    no_cobrar_envio: bool
+    descuento_tipo: str | None = None
+    descuento_valor: float = 0.0
+
+
 class ClienteOut(ClienteIn):
     model_config = ConfigDict(from_attributes=True)
     id: int
     ultimo_metodo_pago: str | None = None
+    # None si el cliente todavía no tiene pedidos (no anulados).
+    ultimo_pedido: UltimoPedidoCliente | None = None
 
 
 # --- Platos -----------------------------------------------------------------
