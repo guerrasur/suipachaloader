@@ -302,7 +302,8 @@ def google_maps_route_link(
     if origen_maps:
         partes.append(f"&origin={quote(origen_maps, safe='')}")
     if intermedias:
-        waypoints = "|".join(quote(d, safe="") for d in intermedias)
+        # "|" escapado (%7C): WhatsApp corta el link en un "|" literal.
+        waypoints = "%7C".join(quote(d, safe="") for d in intermedias)
         partes.append(f"&waypoints={waypoints}")
     return "".join(partes)
 

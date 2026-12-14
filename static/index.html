@@ -346,6 +346,7 @@
           <small class="muted">Importante: sin esto, una calle a secas puede caer en otra localidad.</small>
         </div>
         <button class="btn" id="btn-guardar-config">Guardar configuración</button>
+        <button type="button" class="btn secondary" id="btn-temas">🎨 Temas</button>
         <span id="config-ok" class="muted" style="margin-left:.6rem;"></span>
       </div>
     </section>
@@ -404,6 +405,22 @@
       <div class="row" style="justify-content:flex-end;margin-top:1rem;">
         <button class="btn ghost" id="pdd-cancel">Cancelar</button>
         <button class="btn" id="pdd-save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Temas de color (static/theme.js) -->
+  <div class="modal-back" id="modal-temas">
+    <div class="modal">
+      <h2>Temas</h2>
+      <p class="muted" style="margin-top:0;">El tema cambia los colores de la app. Funciona igual en modo claro y oscuro.</p>
+      <label class="row" style="align-items:center;gap:.5rem;cursor:pointer;">
+        <input type="checkbox" id="temas-random" />
+        <span>Tema aleatorio cada día (uno distinto al de ayer)</span>
+      </label>
+      <div class="temas-grid" id="temas-grid"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:1rem;">
+        <button type="button" class="btn" id="temas-cerrar">Cerrar</button>
       </div>
     </div>
   </div>

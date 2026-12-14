@@ -493,6 +493,7 @@ function renderItems() {
       state.items[i].plato_id = p.id;
       state.items[i].nombre = p.nombre;
       state.items[i].precio_unitario = precioSegunMetodo(p);
+      state.items[i].precio_manual = false;   // plato nuevo: vuelve al precio de catálogo
       renderItems(); recalc();
     })
   );
@@ -520,6 +521,8 @@ function renderItems() {
     s.addEventListener("input", (e) => {
       const i = +e.target.dataset.idx;
       state.items[i].precio_unitario = +e.target.value || 0;
+      // Precio tipeado a mano: cambiar el medio de pago ya no lo pisa.
+      state.items[i].precio_manual = true;
       actualizarTotalLinea(i); recalc();
     });
     s.addEventListener("blur", (e) => {
@@ -542,10 +545,12 @@ function actualizarTotalLinea(idx) {
 }
 
 // Re-aplicar precio según método a los ítems de catálogo y al plato del día
-// (que trae sus dos precios); un plato del día manual sin precios no se toca.
+// (que trae sus dos precios); un plato del día manual sin precios no se toca,
+// y tampoco un precio cambiado a mano (antes se reiniciaba al cambiar el pago).
 function reapplyPrices() {
   const efectivo = $("f-pago").value === "Efectivo";
   state.items.forEach((it) => {
+    if (it.precio_manual) return;
     if (!it.es_pdd && it.plato_id) {
       const p = state.platos.find((x) => x.id === it.plato_id);
       if (p) it.precio_unitario = precioSegunMetodo(p);
@@ -1717,6 +1722,16 @@ $("btn-mapa-pendientes").addEventListener("click", () => {
   }
 
   const completo = googleMapsRouteLink(paradas.map((p) => p.direccion));
+  // Un click: si entran en un solo link de Maps (origen + 9 intermedias +
+  // destino → hasta 10 paradas), se abre directo. Con más, Maps descarta
+  // paradas sin avisar, así que ahí sí se muestran los tramos.
+  if (paradas.length <= 10) {
+    window.open(completo, "_blank", "noopener");
+    if (sinDireccion) {
+      toast(`${sinDireccion} pedido${sinDireccion === 1 ? "" : "s"} sin dirección no ${sinDireccion === 1 ? "se incluyó" : "se incluyeron"} en el mapa.`, "info");
+    }
+    return;
+  }
   $("mapa-pendientes-info").textContent =
     `${pendientes.length} pedidos, ${paradas.length} direcciones distintas. `
     + "Abrí todos juntos o elegí los tramos. El orden es el de carga."
@@ -1930,6 +1945,14 @@ function editarPedido(p) {
         item.precio_lista = pdd.precio_lista;
       }
     }
+    // Un precio guardado que no coincide con ninguno de los dos de lista se
+    // cargó a mano: se respeta si después se cambia el medio de pago.
+    const cat = item.es_pdd
+      ? (item.precio_efectivo || item.precio_lista ? item : null)
+      : state.platos.find((x) => x.id === item.plato_id);
+    if (cat && item.precio_unitario !== cat.precio_efectivo && item.precio_unitario !== cat.precio_lista) {
+      item.precio_manual = true;
+    }
     return item;
   });
   $("f-fecha").value = p.fecha;
@@ -2136,7 +2159,9 @@ function googleMapsRouteLink(direccionesEnOrden, origenAnterior = null, volverAl
     + encodeURIComponent(destino) + "&travelmode=driving";
   if (origen) url += "&origin=" + encodeURIComponent(origen);
   if (intermedias.length) {
-    url += "&waypoints=" + intermedias.map(encodeURIComponent).join("|");
+    // "|" escapado: WhatsApp y otros linkificadores cortan el link en un "|"
+    // literal. Maps lo decodifica igual.
+    url += "&waypoints=" + intermedias.map(encodeURIComponent).join("%7C");
   }
   return url;
 }
@@ -2308,8 +2333,11 @@ function contactoLote(pedidos, subtitulo) {
   });
   const ruta = pedidos.length > 1
     ? googleMapsRouteLink(pedidos.map((p) => p.cliente_direccion), null, true) : "";
-  return cab + "\n\n" + bloques.join("\n————————\n")
-    + (ruta ? "\n\n🗺️ Ruta completa (orden de entrega):\n" + ruta : "");
+  // La ruta va arriba: con muchos pedidos WhatsApp pliega el mensaje ("Leer
+  // más") y el link, si quedaba al final, llegaba cortado y roto.
+  return cab
+    + (ruta ? "\n\n🗺️ Ruta completa (orden de entrega):\n" + ruta : "")
+    + "\n\n" + bloques.join("\n————————\n");
 }
 
 function openTicketLote(pedidos, titulo) {
@@ -2793,6 +2821,32 @@ $("btn-guardar-config").addEventListener("click", async () => {
   setTimeout(() => ($("config-ok").textContent = ""), 2000);
 });
 
+// ------------------------------------------------------------------ temas
+// La lógica (y la persistencia en localStorage) vive en static/theme.js, que
+// corre antes del CSS. Acá sólo el modal de Configuración → Temas. Elegir un
+// tema a mano apaga el aleatorio diario.
+function renderTemas() {
+  const T = window.SuipachaTemas;
+  const actual = T.actual();
+  $("temas-random").checked = T.aleatorio();
+  $("temas-grid").innerHTML = T.lista.map((t) => `
+    <button type="button" class="tema-opcion${t.id === actual ? " activo" : ""}" data-tema="${t.id}">
+      <span class="tema-swatch" style="background:${t.color}"></span>${escapeHtml(t.nombre)}
+    </button>`).join("");
+  $("temas-grid").querySelectorAll(".tema-opcion").forEach((b) =>
+    b.addEventListener("click", () => { T.elegir(b.dataset.tema); renderTemas(); })
+  );
+}
+$("btn-temas").addEventListener("click", () => {
+  renderTemas();
+  $("modal-temas").classList.add("show");
+});
+$("temas-random").addEventListener("change", (e) => {
+  window.SuipachaTemas.setAleatorio(e.target.checked);
+  renderTemas();
+});
+$("temas-cerrar").addEventListener("click", () => $("modal-temas").classList.remove("show"));
+
 // ----------------------------------------------------- cierre de modales
 // Cada modal cierra por su botón existente (así se preservan los callbacks
 // encadenados, ej. repartidores → plato del día al arrancar).
@@ -2803,12 +2857,13 @@ const MODAL_CERRAR = {
   "modal-ticket": "ticket-cerrar",
   "modal-rutas": "rutas-cerrar",
   "modal-mapa-pendientes": "mapa-pendientes-cerrar",
+  "modal-temas": "temas-cerrar",
   "modal-plato": "mp-cancel",
   "modal-cliente": "mc-cancel",
 };
 // Sólo los modales sin campos editables cierran con click afuera (un click
 // accidental no puede hacer perder lo tipeado en los de formulario).
-const MODALES_SOLO_LECTURA = new Set(["modal-fact", "modal-ticket", "modal-rutas", "modal-mapa-pendientes"]);
+const MODALES_SOLO_LECTURA = new Set(["modal-fact", "modal-ticket", "modal-rutas", "modal-mapa-pendientes", "modal-temas"]);
 
 function cerrarModal(back) { $(MODAL_CERRAR[back.id])?.click(); }
 
