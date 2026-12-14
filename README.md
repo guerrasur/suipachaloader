@@ -61,7 +61,13 @@ automáticamente. Al arrancar:
   ítems con precio autocompletado según método de pago (editable), envío por
   defecto $3000 con toggle "no cobrar", descuento por cliente, **total siempre
   autocalculado** (ítems + envío − descuento).
-- **Pegar mensaje de WhatsApp:** pegás el mensaje del cliente (también sirve
+- **Pegar mensaje de WhatsApp** (oculto: se muestra u oculta tocando 10 veces
+  seguidas el botón de modo oscuro). Pensado para contactos agendados como
+  `Nombre (nota) // Dirección y aclaraciones`: toma nombre y dirección del
+  contacto, separa los mensajes del local de los del cliente, se queda con la
+  última decisión de pago y "paga con", anota la hora pedida en Notas, avisa lo
+  que no está en la Carta y compara el precio que le pasaste con el total.
+  Pegás el mensaje del cliente (también sirve
   pegar el **chat exportado**, con los `[hora, fecha] Nombre:` de cada línea) y
   se **prellena** el formulario (cliente, dirección, teléfono, ítems y medio de
   pago) con reglas contra la Carta (sin IA). Separa las **aclaraciones** (piso, depto,
