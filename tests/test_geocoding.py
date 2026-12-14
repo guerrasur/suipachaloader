@@ -136,3 +136,23 @@ def test_si_la_estructurada_tampoco_encuentra_la_altura_queda_la_calle(client):
             assert geocode(db, "Esmeralda 9999", "CABA") == (-34.6076, -58.3778)
     finally:
         db.close()
+
+
+def test_volver_a_ubicar_borra_la_cache(client):
+    db = SessionLocal()
+    try:
+        db.add(GeocodeCache(direccion="esmeralda 1080, caba", lat=-34.6076, lon=-58.3778, actualizado=datetime.now()))
+        db.add(GeocodeCache(direccion="lima 355, caba", lat=None, lon=None, actualizado=datetime.now()))
+        db.commit()
+    finally:
+        db.close()
+
+    r = client.delete("/api/rutas/ubicaciones")
+    assert r.status_code == 200
+    assert r.json() == {"borradas": 2}
+
+    db = SessionLocal()
+    try:
+        assert db.query(GeocodeCache).count() == 0
+    finally:
+        db.close()
