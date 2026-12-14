@@ -741,6 +741,10 @@ function resetForm() {
   $("btn-guardar").textContent = "Guardar pedido";
   fillRepartidorSelect($("f-repartidor"), repartidorDefault());
   renderItems(); toggleEnvio(); toggleVuelto(); checkHoraLimite();
+  // El resumen del pegado describe el pedido que se acaba de guardar o
+  // cancelar: no tiene que quedar colgado sobre el siguiente.
+  $("wa-report").classList.add("hidden");
+  $("wa-report").innerHTML = "";
 }
 
 // Si hay un único repartidor cargado para el día, se propone por defecto en
@@ -1376,8 +1380,33 @@ function renderReporteWA(res) {
     else aviso(`Le pasaste ${money(res.precio_cotizado)} y el total da ${money(currentTotal)}. Revisá ítems o precios.`);
   }
   for (const f of res.faltantes) aviso(`Falta ${f}`);
-  cont.innerHTML = filas.join("");
+  const cabecera = `<div class="wa-report-head"><span>Tomado del último mensaje</span>`
+    + `<button type="button" class="wa-report-x" id="wa-report-x" title="Ocultar resumen" aria-label="Ocultar resumen">×</button></div>`;
+  cont.innerHTML = cabecera + filas.join("");
   cont.classList.remove("hidden");
+  $("wa-report-x").addEventListener("click", limpiarReporteWA);
+}
+
+function limpiarReporteWA() {
+  $("wa-report").classList.add("hidden");
+  $("wa-report").innerHTML = "";
+}
+
+// Tras parsear: vacía el texto y repliega el panel (achicándose, no de golpe)
+// para dejarlo listo para el próximo pedido. El resumen queda a la vista.
+function replegarPegadoWA() {
+  $("wa-text").value = "";
+  const det = $("wa-details");
+  const cuerpo = det.querySelector(".wa-parser-body");
+  if (!det.open) return;
+  const reducido = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reducido) { det.open = false; return; }
+  cuerpo.style.setProperty("--alto-wa", cuerpo.scrollHeight + "px");
+  cuerpo.classList.add("plegando");
+  cuerpo.addEventListener("animationend", () => {
+    det.open = false;
+    cuerpo.classList.remove("plegando");
+  }, { once: true });
 }
 
 $("wa-parse").addEventListener("click", async () => {
@@ -1387,6 +1416,7 @@ $("wa-parse").addEventListener("click", async () => {
   await completarConClienteExistente(res);
   aplicarParseWA(res);
   renderReporteWA(res);
+  replegarPegadoWA();
   const n = res.items.length;
   toast(n ? `Prellenado: ${n} ítem(s) reconocido(s). Revisá y corregí.` : "No se reconocieron platos; completá a mano.", n ? "ok" : "info");
 });
@@ -1417,8 +1447,11 @@ $("theme-toggle").addEventListener("click", () => {
 
 $("wa-clear").addEventListener("click", () => {
   $("wa-text").value = "";
-  $("wa-report").classList.add("hidden");
-  $("wa-report").innerHTML = "";
+  limpiarReporteWA();
+});
+// Al abrir el panel, el cursor va directo al cuadro para pegar.
+$("wa-details").addEventListener("toggle", () => {
+  if ($("wa-details").open) $("wa-text").focus();
 });
 
 // ------------------------------------------------------ repartidores del día

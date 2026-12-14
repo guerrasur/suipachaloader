@@ -67,6 +67,8 @@ automáticamente. Al arrancar:
   contacto, separa los mensajes del local de los del cliente, se queda con la
   última decisión de pago y "paga con", anota la hora pedida en Notas, avisa lo
   que no está en la Carta y compara el precio que le pasaste con el total.
+  Al parsear, el panel se vacía y se repliega para el próximo pedido; el
+  resumen de lo que tomó queda a la vista hasta guardar o cancelar.
   Pegás el mensaje del cliente (también sirve
   pegar el **chat exportado**, con los `[hora, fecha] Nombre:` de cada línea) y
   se **prellena** el formulario (cliente, dirección, teléfono, ítems y medio de
