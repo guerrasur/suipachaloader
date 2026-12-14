@@ -2821,6 +2821,20 @@ $("btn-guardar-config").addEventListener("click", async () => {
   setTimeout(() => ($("config-ok").textContent = ""), 2000);
 });
 
+$("btn-refrescar-ubicaciones").addEventListener("click", async () => {
+  if (!confirm("¿Volver a ubicar todas las direcciones en el mapa?\n\nLa próxima optimización de rutas va a tardar un poco más (alrededor de 1 segundo por dirección) mientras las vuelve a buscar.")) return;
+  const btn = $("btn-refrescar-ubicaciones");
+  btn.disabled = true;
+  try {
+    const r = await api("/api/rutas/ubicaciones", { method: "DELETE" });
+    $("ubicaciones-ok").textContent = `✓ ${r.borradas} ubicaci${r.borradas === 1 ? "ón borrada" : "ones borradas"}. Se vuelven a buscar al optimizar.`;
+  } catch (e) {
+    toast("Error: " + e.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 // ------------------------------------------------------------------ temas
 // La lógica (y la persistencia en localStorage) vive en static/theme.js, que
 // corre antes del CSS. Acá sólo el modal de Configuración → Temas. Elegir un

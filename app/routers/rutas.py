@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import config as cfg
 from ..database import get_db
 from ..geocoding import geocode
-from ..models import Pedido, RepartidorDia
+from ..models import GeocodeCache, Pedido, RepartidorDia
 from ..routing import google_maps_route_link
 from ..route_costs import travel_costs, distribute, order, cost
 
@@ -101,6 +101,19 @@ def optimizar(fecha: date | None = None, db: Session = Depends(get_db)):
             for p in sin_geocodificar
         ],
     }
+
+
+@router.delete("/ubicaciones")
+def olvidar_ubicaciones(db: Session = Depends(get_db)):
+    """Borra las ubicaciones guardadas de las direcciones (caché de geocoding).
+
+    Cada dirección se vuelve a ubicar la próxima vez que se necesite, con la
+    lógica actual. Sirve para corregir puntos guardados mal antes de un fix
+    (ej. calles ubicadas sin la altura) o tras cambiar la ciudad del local.
+    """
+    borradas = db.query(GeocodeCache).delete()
+    db.commit()
+    return {"borradas": borradas}
 
 
 @router.get("/repartidor")
