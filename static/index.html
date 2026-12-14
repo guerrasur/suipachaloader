@@ -49,7 +49,8 @@
         <!-- Pegar y parsear la charla de WhatsApp: prellena el formulario con
              reglas contra la Carta (sin IA). Oculto hasta tocar 10 veces el
              modo oscuro. Ver parseMensajeWhatsApp en app.js. -->
-        <details class="wa-parser hidden" id="wa-parser">
+        <div class="wa-parser hidden" id="wa-parser">
+        <details id="wa-details">
           <summary>📋 Pegar mensaje de WhatsApp</summary>
           <div class="wa-parser-body">
             <p class="muted" style="font-size:.82rem;margin:.2rem 0 .5rem;">Pegá la charla copiada de WhatsApp (contacto agendado como "Nombre // Dirección") y prellenamos cliente, dirección, ítems y pago. Revisá y corregí antes de guardar.</p>
@@ -58,9 +59,12 @@
               <button type="button" class="btn secondary sm" id="wa-parse">✨ Parsear al formulario</button>
               <button type="button" class="btn ghost sm" id="wa-clear">Limpiar</button>
             </div>
-            <div id="wa-report" class="wa-report hidden"></div>
           </div>
         </details>
+        <!-- Lo que tomó el último parseo: queda visible con el panel cerrado,
+             hasta guardar o cancelar el pedido. -->
+        <div id="wa-report" class="wa-report hidden"></div>
+        </div>
 
         <form id="pedido-form">
           <div class="row">
