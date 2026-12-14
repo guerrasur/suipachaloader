@@ -818,6 +818,8 @@ function _platoEnSegmento(nombreNorm, segNorm, segWords) {
   const sig = nombreNorm.split(" ").filter((w) => w.length > 3);
   const casa = (w) => segWords.some(
     (sw) => sw === w || (sw.length > 3 && (sw.startsWith(w) || w.startsWith(sw)))
+      // Una letra menos al final ("cob" por "Cobb").
+      || (sw.length >= 3 && w.startsWith(sw) && w.length - sw.length === 1)
   );
   return sig.length > 0 && sig.every(casa);
 }
@@ -933,55 +935,222 @@ const _HEADERS_IGNORAR = [
   "especificaciones", "especificacion", "medio de pago",
 ];
 
-// Quita el prefijo que WhatsApp agrega en cada línea al copiar/exportar una
-// conversación ("[12:15 p.m., 23/7/2026] Nombre:" o "23/7/2026, 12:15 - Nombre:").
-// Sin esos prefijos el timestamp no ensucia cantidades/teléfono y las líneas
-// quedan limpias. Devuelve {texto, remitente} (remitente = quien más escribió,
-// el cliente). Si no hay prefijos, devuelve el texto igual y remitente null.
-function _limpiarWhatsApp(texto) {
-  const RE_IOS = /^\s*\[[^\]\n]*\]\s*([^:\n]{1,40}?):\s*/;        // [hora, fecha] Nombre:
-  const RE_AND = /^\s*\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}(?:\s*[ap]\.?\s*m\.?)?\s*-\s*([^:\n]{1,40}?):\s*/i;
-  const remitentes = {};
-  let hubo = false;
-  const limpio = (texto || "").split(/\r?\n/).map((l) => {
-    const m = l.match(RE_IOS) || l.match(RE_AND);
-    if (!m) return l;
-    hubo = true;
-    const r = m[1].trim();
-    remitentes[r] = (remitentes[r] || 0) + 1;
-    return l.slice(m[0].length);
-  }).join("\n");
-  if (!hubo) return { texto, remitente: null };
-  let remitente = null, mejor = 0;
-  for (const [r, n] of Object.entries(remitentes)) if (n > mejor) { mejor = n; remitente = r; }
-  return { texto: limpio, remitente };
+// Conversación copiada de WhatsApp -> lista de mensajes {remitente, texto}.
+// Cada línea con prefijo ("[hora, fecha] Nombre:" en iOS/escritorio o "fecha,
+// hora - Nombre:" en Android) abre un mensaje; las líneas sin prefijo siguen al
+// anterior (mensajes de varias líneas). Sin prefijos, todo el texto es un solo
+// mensaje sin remitente (se pegó solo el mensaje del cliente). El nombre admite
+// hasta 100 caracteres: los contactos guardados como "Nombre (nota) // Calle
+// 123 piso 4" son largos.
+const _RE_PREFIJO_IOS = /^\s*\[[^\]\n]*\]\s*([^:\n]{1,100}?):\s*/;
+const _RE_PREFIJO_AND = /^\s*\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}(?:\s*[ap]\.?\s*m\.?)?\s*-\s*([^:\n]{1,100}?):\s*/i;
+function _mensajesWhatsApp(texto) {
+  const mensajes = [];
+  for (const l of (texto || "").split(/\r?\n/)) {
+    const m = l.match(_RE_PREFIJO_IOS) || l.match(_RE_PREFIJO_AND);
+    if (m) mensajes.push({ remitente: m[1].trim(), texto: l.slice(m[0].length) });
+    else if (mensajes.length) mensajes[mensajes.length - 1].texto += "\n" + l;
+    else mensajes.push({ remitente: null, texto: l });
+  }
+  return mensajes;
 }
 
-// Limpia el nombre del remitente de WhatsApp: corta en separadores comunes y
-// descarta la cola desde el primer número ("Cami reserva // Venezuela 151 6B"
-// -> "Cami reserva").
+// Remitente que es el cliente. Los clientes se agendan como "Nombre // Dirección",
+// así que el que tiene "//" es el cliente y el otro es el local. Si nadie lo
+// tiene, el que más escribió.
+function _elegirCliente(mensajes) {
+  const conRem = mensajes.filter((m) => m.remitente);
+  if (!conRem.length) return null;
+  const marcado = conRem.find((m) => m.remitente.includes("//"));
+  if (marcado) return marcado.remitente;
+  const cuenta = {};
+  for (const m of conRem) cuenta[m.remitente] = (cuenta[m.remitente] || 0) + 1;
+  return Object.entries(cuenta).sort((a, b) => b[1] - a[1])[0][0];
+}
+
+// Contacto agendado "Nombre (nota) // Dirección y aclaraciones de entrega" ->
+// {nombre, nota, direccion}. La nota entre paréntesis es para el local (no va
+// al pedido) y se saca del nombre junto con emojis y símbolos.
+function _contactoAgendado(remitente) {
+  const [antes, ...resto] = remitente.split("//");
+  const notas = [];
+  let nombre = antes.replace(/\(([^)]*)\)/g, (_, t) => { if (t.trim()) notas.push(t.trim()); return " "; });
+  nombre = nombre.replace(/[^\p{L}\p{N}\s.'-]/gu, " ").replace(/\s+/g, " ").trim();
+  const dir = resto.join("//").trim().replace(/[,;.\s]+$/, "");
+  return { nombre: nombre || null, nota: notas.join(" · "), direccion: /\d/.test(dir) ? dir : null };
+}
+
+// Limpia el nombre de un remitente sin el formato "//": corta en separadores
+// comunes y descarta la cola desde el primer número ("Cami reserva - Venezuela
+// 151" -> "Cami reserva").
 function _nombreDeRemitente(remitente) {
   if (!remitente) return null;
-  let n = remitente.split(/\/\/|\||,|-|:/)[0].trim();  // antes del primer separador
-  n = n.replace(/\s+\d.*$/, "").trim();                // saca la parte con números
+  let n = remitente.split(/\/\/|\||,|-|:/)[0].trim();
+  n = n.replace(/\s+\d.*$/, "").trim();
   return n || null;
 }
 
-// Dirección guardada en el nombre de contacto de WhatsApp ("Santiago //
-// Venezuela 151 6b" -> "Venezuela 151 6b"). Se usa solo como último recurso,
-// cuando el mensaje no trae dirección propia (p. ej. el cliente ya la había
-// mandado en otra ocasión y ahora solo escribe el pedido).
-function _direccionDeRemitente(remitente) {
-  if (!remitente || !remitente.includes("//")) return null;
-  const resto = remitente.split("//").slice(1).join("//").trim();
-  return /\d/.test(resto) ? resto : null; // sin número no parece una dirección
+// Medio de pago a lo largo de la charla: gana el último mensaje (del cliente o
+// del local) que nombra un único medio sin preguntar. "¿Transferencia o
+// efectivo?" no decide nada; "oki en efectivo" o "vas a transferir al final.
+// Con transferencia te quedaría..." sí.
+const _METODOS_PAGO = [
+  ["Transferencia", /\btransf/],
+  ["Efectivo", /\b(efectivo|efvo|cash)\b/],
+  ["QR", /\bqr\b|mercado ?pago/],
+  ["Posnet", /posnet|tarjeta|debito|credito/],
+];
+function _metodosEn(norm) {
+  return _METODOS_PAGO.filter(([, re]) => re.test(norm)).map(([m]) => m);
+}
+function _pagoDeMensajes(mensajes) {
+  let r = null;
+  for (const m of mensajes) {
+    if (m.texto.includes("?")) continue;
+    const hits = _metodosEn(_norm(m.texto));
+    if (hits.length === 1) r = hits[0];
+  }
+  return r;
+}
+
+// "Paga con" según los mensajes del cliente, el último gana: "con $20 mil",
+// "con 40 mil te pago", "Pago con 20.000!", "pago justo". Un "Traeme 3mil de
+// vuelto" no cuenta: es el vuelto, no con cuánto paga.
+function _pagaConDeMensajes(mensajes) {
+  let r = null;
+  for (const m of mensajes) {
+    if (/\b(justo|exacto)\b/.test(_norm(m.texto)) && !m.texto.includes("?")) r = "Justo";
+    for (const a of m.texto.matchAll(/\bcon\s*\$?\s*(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(mil|k)?\b/gi)) {
+      let v = parseInt(a[1].replace(/[.,]/g, ""), 10);
+      if (a[2]) v *= 1000;
+      if (v >= 1000) r = String(v);
+    }
+  }
+  return r;
+}
+
+// Hora pedida por el cliente ("para las 12.30hs", "a la 1"): "HH:MM" o null.
+// De 1 a 7 se toma como de la tarde (es horario de almuerzo).
+function _horaDeMensajes(mensajes) {
+  let r = null;
+  for (const m of mensajes) {
+    for (const a of m.texto.matchAll(/\b(?:para|a)\s+las?\s+(\d{1,2})(?:[.:](\d{2}))?\s*(?:hs|h|horas)?\b/gi)) {
+      let h = parseInt(a[1], 10);
+      const min = a[2] ? parseInt(a[2], 10) : 0;
+      if (h >= 1 && h <= 7) h += 12;
+      if (h <= 23 && min < 60) r = `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+    }
+  }
+  return r;
+}
+
+// Precio que el local le pasó al cliente ("es $15.500", "28mil sería",
+// "$15.500 efectivo $16.500 transf"): el último monto que corresponde al medio
+// de pago final. Un monto se asocia a un medio si este lo sigue o aparece en
+// las 4 palabras anteriores ("Con transferencia te quedaría en 32.500").
+function _precioCotizado(mensajes, metodo) {
+  let r = null;
+  const re = /(?<![\w.$])\$?\s*(\d{1,3}(?:\.\d{3})+|\d{4,6}|\d{1,3}\s*mil\b)(?![\w])/gi;
+  for (const m of mensajes) {
+    for (const a of m.texto.matchAll(re)) {
+      const v = /mil/i.test(a[1]) ? parseInt(a[1], 10) * 1000 : parseInt(a[1].replace(/\./g, ""), 10);
+      if (v < 1000) continue;
+      const despues = _norm(m.texto.slice(a.index + a[0].length)).split(" ")[0] || "";
+      const antes = _norm(m.texto.slice(0, a.index)).split(" ").slice(-4).join(" ");
+      const medio = _metodosEn(despues)[0] || _metodosEn(antes).slice(-1)[0] || null;
+      if (!medio || !metodo || medio === metodo) r = v;
+    }
+  }
+  return r;
+}
+
+// Plato de la Carta más específico (nombre más largo) que aparece en el texto.
+function _mejorPlato(segNorm, catalogo) {
+  const segWords = segNorm.split(" ");
+  let mejor = null;
+  for (const c of catalogo) {
+    if (_platoEnSegmento(c.nombreNorm, segNorm, segWords)) {
+      if (!mejor || c.nombreNorm.length > mejor.nombreNorm.length) mejor = c;
+    }
+  }
+  return mejor;
+}
+
+// Pedido de algo que no está en la Carta: "un wrap mexicano", "otra pollo".
+const _RE_PEDIDO_SUELTO = /\b(ensaladas?|wraps?|otra|otro)\s+(?:(?:de|la|el)\s+)?([a-z]{3,})/;
+const _NO_DESCRIPTOR = new Set(["para", "por", "que", "las", "los", "del", "con", "favor", "porfa", "hoy", "mas", "igual", "mismo", "misma"]);
+const _RELLENO_RESPUESTA = new Set(["la", "el", "de", "es", "una", "un", "ensalada", "wrap", "seria", "quiero", "dale", "si"]);
+
+// Ítems a lo largo de la charla del cliente. Lo que no está en la Carta queda
+// pendiente ("otra pollo") hasta que una respuesta corta lo aclare ("Clásica",
+// después de que el local preguntó cuál era). Lo que nunca se aclara vuelve en
+// `desconocidos`, para cargarlo a mano.
+function _detectarItems(mensajes, catalogo) {
+  const lista = [];
+  const agregar = (c, cant, enLugarDe) => {
+    const prev = lista.find((x) => x.plato_id === c.p.id);
+    if (prev) {
+      prev.cantidad += cant;
+      if (enLugarDe) lista.splice(lista.indexOf(enLugarDe), 1);
+    } else {
+      const item = { plato_id: c.p.id, nombre: c.p.nombre, cantidad: cant };
+      if (enLugarDe) lista.splice(lista.indexOf(enLugarDe), 1, item);
+      else lista.push(item);
+    }
+  };
+  for (const m of mensajes) {
+    const pend = lista.find((x) => x.pendiente);
+    if (pend) {
+      const palabras = _norm(m.texto).split(" ").filter((w) => w && !_RELLENO_RESPUESTA.has(w));
+      const c = palabras.length && palabras.length <= 3 ? _mejorPlato(palabras.join(" "), catalogo) : null;
+      if (c) { agregar(c, pend.cantidad, pend); continue; }
+    }
+    for (const seg of m.texto.split(/[\n,+]+|\by\b|\bcon\s+(?=extra\b)/i)) {
+      const segNorm = _norm(seg);
+      if (!segNorm) continue;
+      const c = _mejorPlato(segNorm, catalogo);
+      if (c) { agregar(c, _cantidadDe(seg, segNorm)); continue; }
+      const p = segNorm.match(_RE_PEDIDO_SUELTO);
+      if (!p || _NO_DESCRIPTOR.has(p[2])) continue;
+      const previa = segNorm.slice(0, p.index).trim().split(" ").pop();
+      const cant = /^\d{1,2}$/.test(previa) ? parseInt(previa, 10) : (_NUM_PALABRA[previa] || 1);
+      const desc = /^otr[ao]$/.test(p[1]) ? p[2] : `${p[1].replace(/s$/, "")} ${p[2]}`;
+      lista.push({ pendiente: desc, cantidad: cant });
+    }
+  }
+  return {
+    items: lista.filter((x) => !x.pendiente),
+    desconocidos: lista.filter((x) => x.pendiente).map((x) => `${x.cantidad}× ${x.pendiente}`),
+  };
+}
+
+// Aclaraciones que el cliente agregó al escribir su dirección en el chat
+// ("BARTOLOME MITRE 1465 PISO 5TO ANMAC (DEJAR EN LA ENTRADA)" con el contacto
+// "// Bartolome Mitre 1465 Piso 5to" -> "ANMAC (DEJAR EN LA ENTRADA)"): lo que
+// sigue a la dirección y no estaba ya en las indicaciones.
+function _extraDeLineaDireccion(lineas, direccion, ya) {
+  const dn = _norm(direccion);
+  if (!dn) return null;
+  for (const l of lineas) {
+    if (!_norm(l).startsWith(dn + " ")) continue;
+    let resto = l.trim().split(/\s+/).slice(dn.split(" ").length).join(" ").replace(/^[,.\-\s]+/, "");
+    const yaN = _norm(ya);
+    if (yaN && _norm(resto).startsWith(yaN)) resto = resto.split(/\s+/).slice(yaN.split(" ").length).join(" ");
+    resto = resto.replace(/^[,.\-\s]+/, "").trim();
+    return _norm(resto) ? resto : null;
+  }
+  return null;
 }
 
 // Núcleo del parser. `platos` es state.platos (se filtran los del día).
 function parseMensajeWhatsApp(texto, platos) {
-  const limpio = _limpiarWhatsApp(texto);
-  texto = limpio.texto;
-  const lineas = (texto || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const mensajes = _mensajesWhatsApp(texto);
+  const remCliente = _elegirCliente(mensajes);
+  const delCliente = mensajes.filter((m) => !m.remitente || m.remitente === remCliente);
+  const delLocal = mensajes.filter((m) => m.remitente && m.remitente !== remCliente);
+  const contacto = remCliente && remCliente.includes("//") ? _contactoAgendado(remCliente) : null;
+  texto = delCliente.map((m) => m.texto).join("\n");
+  const lineas = texto.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const normTotal = _norm(texto);
   const catalogo = platos
     .filter((p) => !p.es_plato_del_dia)
@@ -990,6 +1159,8 @@ function parseMensajeWhatsApp(texto, platos) {
   const res = {
     nombre: null, direccion: null, telefono: null, indicaciones: null,
     metodo_pago: null, paga_con: null, items: [], faltantes: [],
+    hora: null, nota_contacto: contacto && contacto.nota ? contacto.nota : null,
+    precio_cotizado: null, desconocidos: [],
   };
 
   // Campos etiquetados explícitos (ganan a cualquier heurística).
@@ -1007,36 +1178,20 @@ function parseMensajeWhatsApp(texto, platos) {
     lineasLibres.push(l);
   }
 
-  // Ítems: se busca en cada segmento (separado por saltos, comas, "+", "y").
-  const porPlato = new Map();
-  const segmentos = (texto || "").split(/[\n,+]+|\by\b/i);
-  for (const seg of segmentos) {
-    const segNorm = _norm(seg);
-    if (!segNorm) continue;
-    const segWords = segNorm.split(" ");
-    let mejor = null;
-    for (const c of catalogo) {
-      if (_platoEnSegmento(c.nombreNorm, segNorm, segWords)) {
-        if (!mejor || c.nombreNorm.length > mejor.nombreNorm.length) mejor = c;
-      }
-    }
-    if (!mejor) continue;
-    const cant = _cantidadDe(seg, segNorm);
-    const prev = porPlato.get(mejor.p.id);
-    if (prev) prev.cantidad += cant;
-    else porPlato.set(mejor.p.id, { plato_id: mejor.p.id, nombre: mejor.p.nombre, cantidad: cant });
-  }
-  res.items = [...porPlato.values()];
+  const items = _detectarItems(delCliente, catalogo);
+  res.items = items.items;
+  res.desconocidos = items.desconocidos;
 
-  // Pago y "paga con".
-  res.metodo_pago = _detectarPago(normTotal);
-  res.paga_con = _detectarPagaCon(texto, normTotal);
-
-  // Teléfono.
+  res.metodo_pago = _pagoDeMensajes(mensajes) || _detectarPago(normTotal);
+  res.paga_con = _pagaConDeMensajes(delCliente) || _detectarPagaCon(texto, normTotal);
+  res.hora = _horaDeMensajes(delCliente);
+  res.precio_cotizado = _precioCotizado(delLocal, res.metodo_pago);
   res.telefono = _detectarTelefono(lineas);
 
-  // Dirección por heurística si no vino etiquetada: la línea libre con más
-  // pistas de dirección (o que tenga calle + número), que no sea el teléfono.
+  // Dirección: la etiquetada en el mensaje, si no la del contacto agendado, y
+  // si no la línea libre con más pistas de dirección.
+  const dirDeContacto = !res.direccion && contacto && contacto.direccion;
+  if (dirDeContacto) res.direccion = contacto.direccion;
   if (!res.direccion) {
     let mejorDir = null, mejorScore = 0;
     for (const l of lineasLibres) {
@@ -1052,22 +1207,16 @@ function parseMensajeWhatsApp(texto, platos) {
     }
     if (mejorDir) res.direccion = mejorDir;
   }
-  // Último recurso: la dirección guardada en el nombre de contacto de
-  // WhatsApp (típico cuando el cliente ya mandó la dirección otra vez y en
-  // este mensaje solo pide el plato).
-  if (!res.direccion) {
-    const dirRem = _direccionDeRemitente(limpio.remitente);
-    if (dirRem) res.direccion = dirRem;
-  }
   // Sacar una preposición o muletilla inicial de la dirección ("Para
   // Venezuela 151" -> "Venezuela 151", "es 25 de mayo 359" -> "25 de mayo 359").
   if (res.direccion) {
     res.direccion = res.direccion.replace(/^\s*(para|pa|a|en|es|direccion|direc|dir)\b[\s:]*/i, "").trim();
   }
 
-  // Nombre: si no vino etiquetado, usar el remitente de WhatsApp (fuerte); si no,
-  // la primera línea libre corta, sin dígitos, que no sea saludo/ítem/pago.
-  if (!res.nombre) res.nombre = _nombreDeRemitente(limpio.remitente);
+  // Nombre: etiquetado, si no el del contacto agendado, si no el remitente, y
+  // si no la primera línea libre corta, sin dígitos, que no sea saludo/ítem/pago.
+  if (!res.nombre && contacto) res.nombre = contacto.nombre;
+  if (!res.nombre && !contacto) res.nombre = _nombreDeRemitente(remCliente);
   if (!res.nombre) {
     // Saludos y frases de relleno que no son un nombre.
     const RELLENO = /^(hola|buenas|buen dia|buenos dias|buenas tardes|buenas noches|como estan|como andan|que tal|gracias|te puedo pedir|queria|quiero|necesito|hola buenas|pedido|hola que tal)\b/;
@@ -1085,8 +1234,8 @@ function parseMensajeWhatsApp(texto, platos) {
   }
 
   // Separar la dirección de sus aclaraciones (piso/depto/timbre/instrucciones
-  // de entrega → Indicaciones), venga etiquetada o por heurística. Lo
-  // extraído se suma a las indicaciones.
+  // de entrega → Indicaciones), venga etiquetada, del contacto o por
+  // heurística. Lo extraído se suma a las indicaciones.
   if (res.direccion) {
     const unidad = _separarUnidad(res.direccion);
     if (unidad.indicacion) { res.direccion = unidad.direccion; indics.push(unidad.indicacion); }
@@ -1105,10 +1254,14 @@ function parseMensajeWhatsApp(texto, platos) {
     } else if (partida.indicaciones) {
       indics.push(partida.indicaciones);
     }
+    if (dirDeContacto) {
+      const extra = _extraDeLineaDireccion(lineas, res.direccion, indics.join(" "));
+      if (extra) indics.push(extra);
+    }
   }
   if (indics.length) res.indicaciones = indics.join(" · ");
 
-  // Chequeo de datos faltantes (idea 3): avisos accionables.
+  // Chequeo de datos faltantes: avisos accionables.
   if (!res.items.length) res.faltantes.push("ítems (no se reconoció ningún plato de la Carta)");
   if (!res.nombre) res.faltantes.push("nombre del cliente");
   if (!res.metodo_pago) res.faltantes.push("medio de pago");
@@ -1131,7 +1284,14 @@ async function completarConClienteExistente(res) {
     return res; // sin conexión o error de red: seguimos solo con lo parseado
   }
   const nNorm = _norm(res.nombre);
-  const match = candidatos.find((c) => _norm(c.nombre) === nNorm) || (candidatos.length === 1 ? candidatos[0] : null);
+  // Con varios clientes del mismo nombre (dos "Melina") manda la dirección:
+  // completar con la ficha equivocada pondría el teléfono de otra persona.
+  const mismos = candidatos.filter((c) => _norm(c.nombre) === nNorm);
+  const dNorm = _norm(res.direccion);
+  const porDir = dNorm ? mismos.find((c) => _norm(c.direccion) === dNorm) : null;
+  const match = porDir
+    || (mismos.length === 1 ? mismos[0] : null)
+    || (!mismos.length && candidatos.length === 1 ? candidatos[0] : null);
   if (!match) return res;
   if (!res.telefono && match.telefono) { res.telefono = match.telefono; res.sugeridoDeFicha.push("telefono"); }
   if (!res.direccion && match.direccion) { res.direccion = match.direccion; res.sugeridoDeFicha.push("direccion"); }
@@ -1153,6 +1313,11 @@ function aplicarParseWA(res) {
   if (res.metodo_pago) $("f-pago").value = res.metodo_pago;
   toggleVuelto();
   if (res.paga_con && $("f-pago").value === "Efectivo") $("f-vuelto").value = res.paga_con;
+  // Hora pedida por el cliente: a Notas, para que la vea el repartidor. La
+  // salida programada la decide el local.
+  if (res.hora && !$("f-notas").value.includes(res.hora)) {
+    $("f-notas").value = [$("f-notas").value.trim(), `Entregar ${res.hora}`].filter(Boolean).join(" · ");
+  }
 
   if (res.items.length) {
     // El precio se toma de la Carta según el método de pago ya fijado arriba.
@@ -1185,9 +1350,16 @@ function renderReporteWA(res) {
   if (res.items.length) ok("Ítems:", res.items.map((i) => `${i.cantidad}× ${i.nombre}`).join(", "));
   if (res.metodo_pago) ok("Pago:", res.metodo_pago + (res.paga_con ? ` (paga con ${res.paga_con})` : ""));
   if (res.indicaciones) ok("Indicaciones:", res.indicaciones, "indicaciones");
-  for (const f of res.faltantes) {
-    filas.push(`<div class="wa-line"><span class="wa-falta">⚠</span><span class="wa-falta">Falta ${escapeHtml(f)}</span></div>`);
+  if (res.hora) ok("Hora pedida:", `${res.hora} (anotada en Notas; revisá la salida programada)`);
+  if (res.nota_contacto) ok("Nota del contacto:", res.nota_contacto);
+  const aviso = (t) => filas.push(`<div class="wa-line"><span class="wa-falta">⚠</span><span class="wa-falta">${escapeHtml(t)}</span></div>`);
+  for (const d of res.desconocidos || []) aviso(`No está en la Carta: ${d}. Cargalo a mano.`);
+  // El precio que se le pasó al cliente contra el total que quedó cargado.
+  if (res.precio_cotizado) {
+    if (res.precio_cotizado === currentTotal) ok("Precio pasado:", `${money(res.precio_cotizado)}, coincide con el total`);
+    else aviso(`Le pasaste ${money(res.precio_cotizado)} y el total da ${money(currentTotal)}. Revisá ítems o precios.`);
   }
+  for (const f of res.faltantes) aviso(`Falta ${f}`);
   cont.innerHTML = filas.join("");
   cont.classList.remove("hidden");
 }
@@ -1201,6 +1373,30 @@ $("wa-parse").addEventListener("click", async () => {
   renderReporteWA(res);
   const n = res.items.length;
   toast(n ? `Prellenado: ${n} ítem(s) reconocido(s). Revisá y corregí.` : "No se reconocieron platos; completá a mano.", n ? "ok" : "info");
+});
+
+// El pegado de WhatsApp está hecho a medida (contactos agendados "Nombre //
+// Dirección"), así que arranca oculto. Se muestra u oculta tocando 10 veces
+// seguidas el botón de modo oscuro; queda guardado en este navegador.
+const WA_PEGADO_KEY = "suipacha-wa-pegado";
+function waPegadoActivo() {
+  try { return localStorage.getItem(WA_PEGADO_KEY) === "1"; } catch { return false; }
+}
+function aplicarVisibilidadWA() {
+  $("wa-parser").classList.toggle("hidden", !waPegadoActivo());
+}
+aplicarVisibilidadWA();
+let _toquesTema = 0, _ultimoToqueTema = 0;
+$("theme-toggle").addEventListener("click", () => {
+  const ahora = Date.now();
+  _toquesTema = ahora - _ultimoToqueTema < 1500 ? _toquesTema + 1 : 1;
+  _ultimoToqueTema = ahora;
+  if (_toquesTema < 10) return;
+  _toquesTema = 0;
+  const activar = !waPegadoActivo();
+  try { localStorage.setItem(WA_PEGADO_KEY, activar ? "1" : "0"); } catch { /* sin almacenamiento */ }
+  aplicarVisibilidadWA();
+  toast(activar ? "📋 Pegado de WhatsApp activado." : "Pegado de WhatsApp oculto.", "ok");
 });
 
 $("wa-clear").addEventListener("click", () => {
