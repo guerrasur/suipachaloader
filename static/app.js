@@ -464,9 +464,20 @@ function renderItems() {
       selHtml = `<input data-idx="${idx}" class="it-nombre" placeholder="Plato del día (nombre)" value="${escapeAttr(it.nombre)}" />`;
     } else {
       const normales = platosNormales();
-      let opts = normales
-        .map((p) => `<option value="${p.id}" ${p.id === it.plato_id ? "selected" : ""}>${escapeHtml(p.nombre)}</option>`)
-        .join("");
+      // Agrupada por categoría y con el precio del medio de pago elegido (el
+      // desplegable lo muestra a la derecha, ver dropdown.js).
+      const opcion = (p) => `<option value="${p.id}" data-sub="${escapeAttr(money(precioSegunMetodo(p)))}" ${p.id === it.plato_id ? "selected" : ""}>${escapeHtml(p.nombre)}</option>`;
+      const grupos = new Map();
+      for (const p of normales) {
+        const cat = (p.categoria || "").trim() || "Otros";
+        if (!grupos.has(cat)) grupos.set(cat, []);
+        grupos.get(cat).push(p);
+      }
+      // "Otros" (sin categoría) al final.
+      if (grupos.has("Otros")) { const o = grupos.get("Otros"); grupos.delete("Otros"); grupos.set("Otros", o); }
+      let opts = grupos.size > 1
+        ? [...grupos].map(([cat, ps]) => `<optgroup label="${escapeAttr(cat)}">${ps.map(opcion).join("")}</optgroup>`).join("")
+        : normales.map(opcion).join("");
       // Si el plato del ítem ya no está activo (dado de baja), no aparece en el
       // catálogo: agregamos una opción con su nombre guardado para no perder el
       // dato al editar un pedido viejo.
@@ -603,7 +614,12 @@ function updateVueltoCalc() {
 );
 $("f-vuelto").addEventListener("input", updateVueltoCalc);
 $("f-pago").addEventListener("change", () => { toggleVuelto(); reapplyPrices(); recalc(); });
-$("add-item").addEventListener("click", () => addItem(false));
+// Agregar plato abre la Carta del ítem nuevo con el buscador listo.
+$("add-item").addEventListener("click", () => {
+  addItem(false);
+  const sels = document.querySelectorAll("#items-list .it-plato");
+  if (sels.length && window.Desplegable) window.Desplegable.abrir(sels[sels.length - 1], { desdeArriba: true });
+});
 $("add-pdd").addEventListener("click", () => addItem(true));
 $("btn-cancelar").addEventListener("click", resetForm);
 
