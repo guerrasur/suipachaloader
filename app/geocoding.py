@@ -9,6 +9,7 @@ romper toda optimización futura de esa parada.
 """
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -32,6 +33,31 @@ def _consulta(direccion: str, ciudad_default: str) -> str:
     # Reutiliza exactamente la misma limpieza que los links de Maps: evita
     # mandar piso/depto pegado a la altura y agrega la ciudad de forma idempotente.
     return direccion_para_maps(direccion, ciudad_default)
+
+
+# "Esmeralda 1080, CABA" → calle "Esmeralda", altura "1080", ciudad "CABA".
+_CALLE_ALTURA = re.compile(r"^(?P<calle>.*?\D)\s+(?P<altura>\d{1,5})$")
+
+
+def _es_solo_calle(resultado: dict) -> bool:
+    """True si Nominatim devolvió la calle entera y no la altura pedida.
+
+    Con una búsqueda libre, cuando no encuentra la altura devuelve un tramo
+    cualquiera de la calle (para "Esmeralda 1080" daba la cuadra de Rivadavia,
+    a 1,3 km). Eso desordena la optimización sin avisar.
+    """
+    return resultado.get("class") == "highway"
+
+
+def _buscar(params: dict) -> list:
+    resp = requests.get(
+        NOMINATIM_URL,
+        params={**params, "format": "json", "limit": 1},
+        headers={"User-Agent": USER_AGENT},
+        timeout=TIMEOUT,
+    )
+    resp.raise_for_status()
+    return resp.json()
 
 
 def geocode(db: Session, direccion: str, ciudad_default: str = "") -> tuple[float, float] | None:
@@ -58,19 +84,20 @@ def geocode(db: Session, direccion: str, ciudad_default: str = "") -> tuple[floa
             return None
 
     try:
-        resp = requests.get(
-            NOMINATIM_URL,
-            params={
-                "q": consulta,
-                "format": "json",
-                "limit": 1,
-                "addressdetails": 0,
-            },
-            headers={"User-Agent": USER_AGENT},
-            timeout=TIMEOUT,
-        )
-        resp.raise_for_status()
-        resultados = resp.json()
+        resultados = _buscar({"q": consulta})
+        # Si la consulta traía altura y la búsqueda libre sólo encontró la
+        # calle, se reintenta estructurada (street="1080 Esmeralda"), que sí
+        # resuelve la altura. Si tampoco la encuentra, queda la calle.
+        calle, _, ciudad = consulta.partition(",")
+        m = _CALLE_ALTURA.match(calle.strip())
+        if m and resultados and isinstance(resultados[0], dict) and _es_solo_calle(resultados[0]):
+            time.sleep(1)  # rate limit de Nominatim entre los dos requests
+            params = {"street": f"{m['altura']} {m['calle'].strip()}"}
+            if ciudad.strip():
+                params["city"] = ciudad.strip()
+            estructurada = _buscar(params)
+            if estructurada and not _es_solo_calle(estructurada[0]):
+                resultados = estructurada
     except (requests.RequestException, ValueError):
         # Fue un fallo transitorio o una respuesta inválida. No contaminar la
         # caché: al próximo intento se consulta de nuevo.

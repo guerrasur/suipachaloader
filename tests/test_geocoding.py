@@ -100,3 +100,39 @@ def test_cache_incluye_la_ciudad(client):
         assert get.call_count == 2
     finally:
         db.close()
+
+
+def test_altura_no_encontrada_reintenta_busqueda_estructurada(client):
+    """Nominatim libre devolvía la calle entera para "Esmeralda 1080" (la cuadra
+    de Rivadavia, a 1,3 km). Con altura en la consulta se reintenta estructurada."""
+    db = SessionLocal()
+    try:
+        with patch(
+            "app.geocoding.requests.get",
+            side_effect=[
+                _respuesta([{"lat": "-34.6076", "lon": "-58.3778", "class": "highway"}]),
+                _respuesta([{"lat": "-34.5955", "lon": "-58.3786", "class": "place"}]),
+            ],
+        ) as get, patch("app.geocoding.time.sleep"):
+            assert geocode(db, "Esmeralda 1080", "CABA") == (-34.5955, -58.3786)
+
+        assert get.call_count == 2
+        assert get.call_args.kwargs["params"]["street"] == "1080 Esmeralda"
+        assert get.call_args.kwargs["params"]["city"] == "CABA"
+    finally:
+        db.close()
+
+
+def test_si_la_estructurada_tampoco_encuentra_la_altura_queda_la_calle(client):
+    db = SessionLocal()
+    try:
+        with patch(
+            "app.geocoding.requests.get",
+            side_effect=[
+                _respuesta([{"lat": "-34.6076", "lon": "-58.3778", "class": "highway"}]),
+                _respuesta([]),
+            ],
+        ), patch("app.geocoding.time.sleep"):
+            assert geocode(db, "Esmeralda 9999", "CABA") == (-34.6076, -58.3778)
+    finally:
+        db.close()
