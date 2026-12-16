@@ -95,6 +95,12 @@ automáticamente. Al arrancar:
   Con dos o más pedidos, "Copiar contactos" agrega al final el enlace de la
   ruta completa en ese mismo orden, saliendo desde la dirección del local y
   volviendo al mismo local como punto final.
+- **Mensaje para el cliente:** el botón "💬 Copiar mensaje" (al lado del total
+  del formulario) y el 💬 de cada fila copian un texto listo para pegar en
+  WhatsApp: los ítems con su precio (y el valor por unidad si son 2 o más), el
+  envío si se cobra, el descuento, el total en negrita y el medio de pago. Con
+  transferencia agrega el alias y que se aguarda el comprobante; en efectivo
+  sin "Paga con" cargado pregunta si paga justo o necesita cambio.
 - **Tabla del día** editable inline (repartidor, hora de salida, facturado,
   notas), filtros rápidos y navegación entre días.
 - **Salida programada:** un envío puede quedar cargado con una hora prevista de
@@ -121,7 +127,8 @@ automáticamente. Al arrancar:
   necesite ticket o ruta, hay que cargarla como pedido del día por separado.
 - **Facturación de fin del día:** menú con la cantidad vendida de cada ítem
   (platos, ensaladas, bebidas) **más los envíos**, en una columna por método
-  de pago (efectivo, transferencia, y QR / Posnet si se usaron). Así se
+  de pago (efectivo y transferencia; QR / Posnet ya no se ofrecen al cargar,
+  pero siguen apareciendo si quedaron en pedidos viejos). Así se
   facturan juntos todos los pedidos en efectivo y, por separado, los de
   transferencia.
 - **Exportación a Excel** mensual (`Suipacha_Pedidos_-_<Mes>_<Año>.xlsx`),
