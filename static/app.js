@@ -595,6 +595,74 @@ function recalc() {
   updateVueltoCalc();
 }
 
+// ------------------------------------------------ mensaje para el cliente
+// Texto listo para pegar en WhatsApp (*negrita*, _itálica_, "* " = viñeta).
+// Recibe los datos ya normalizados, así sirve igual desde el formulario que
+// desde un pedido guardado de la tabla.
+const ALIAS_TRANSFERENCIA = "lima.ensaladas";
+function mensajeCliente({ items, envio, descTipo, descValor, total, metodo, pagaCon }) {
+  const L = ["*Tu pedido*"];
+  let sub = 0;
+  for (const it of items) {
+    const linea = it.cantidad * it.precio_unitario;
+    sub += linea;
+    const cu = it.cantidad > 1 ? ` (${money(it.precio_unitario)} c/u)` : "";
+    L.push(`* ${it.cantidad} x ${it.nombre || "Plato"}: ${money(linea)}${cu}`);
+  }
+  if (envio > 0) L.push(`* Envío: ${money(envio)}`);
+  // Mismos clamps que totales.py / montoDescuento().
+  const val = Math.max(0, +descValor || 0);
+  if (descTipo && val) {
+    const desc = descTipo === "porcentaje" ? sub * Math.min(val, 100) / 100 : Math.min(val, sub);
+    const etiqueta = descTipo === "porcentaje" ? `Descuento ${Math.min(val, 100)}%` : "Descuento";
+    if (desc > 0) L.push(`* ${etiqueta}: -${money(desc)}`);
+  }
+  L.push("", `*Total: ${money(total)}*`, `_Pago: ${metodo}_`);
+  if (metodo === "Transferencia") {
+    L.push(`El alias es *${ALIAS_TRANSFERENCIA}*`, "Aguardo el comprobante para confirmar el pedido.");
+  } else if (metodo === "Efectivo" && !(pagaCon || "").trim()) {
+    L.push("¿Pagás justo o enviamos cambio? ¿De cuánto?");
+  }
+  L.push("", "Gracias!");
+  return L.join("\n");
+}
+
+function mensajeDesdeForm() {
+  const items = state.items.map((it) => {
+    const p = it.plato_id ? state.platos.find((x) => x.id === it.plato_id) : null;
+    return { nombre: p ? p.nombre : it.nombre, cantidad: it.cantidad, precio_unitario: it.precio_unitario };
+  });
+  return mensajeCliente({
+    items, envio: montoEnvio(),
+    descTipo: $("f-desc-tipo").value, descValor: $("f-desc-valor").value,
+    total: currentTotal, metodo: $("f-pago").value,
+    pagaCon: $("f-pago").value === "Efectivo" ? $("f-vuelto").value : "",
+  });
+}
+
+function mensajeDesdePedido(p) {
+  return mensajeCliente({
+    items: p.items,
+    envio: p.tipo === "Envío" && !p.no_cobrar_envio ? p.costo_envio : 0,
+    descTipo: p.descuento_tipo, descValor: p.descuento_valor,
+    total: p.total, metodo: p.metodo_pago, pagaCon: p.pago_efectivo_detalle,
+  });
+}
+
+async function copiarMensaje(texto) {
+  try {
+    await navigator.clipboard.writeText(texto);
+    toast("Mensaje copiado. Pegalo en WhatsApp.", "ok");
+  } catch {
+    toast("No se pudo copiar el mensaje al portapapeles.", "error");
+  }
+}
+
+$("btn-copiar-mensaje").addEventListener("click", () => {
+  if (!state.items.length) { toast("El pedido no tiene platos todavía.", "error"); return; }
+  copiarMensaje(mensajeDesdeForm());
+});
+
 function updateVueltoCalc() {
   const hint = $("f-vuelto-calc");
   if ($("f-pago").value !== "Efectivo") { hint.textContent = ""; return; }
@@ -732,8 +800,24 @@ async function saveClienteQuiet(body) {
   } catch (e) { /* no bloquear la carga por esto */ }
 }
 
+// Solo se ofrecen Efectivo y Transferencia. Un pedido viejo con QR/Posnet
+// muestra su método al editarlo (para no cambiarlo sin querer), pero esa
+// opción se quita al cerrar el formulario.
+const METODOS_FORM = ["Efectivo", "Transferencia"];
+function setPagoForm(metodo) {
+  const sel = $("f-pago");
+  sel.querySelectorAll("option[data-legacy]").forEach((o) => o.remove());
+  if (metodo && !METODOS_FORM.includes(metodo)) {
+    const o = document.createElement("option");
+    o.value = metodo; o.textContent = metodo; o.dataset.legacy = "1";
+    sel.appendChild(o);
+  }
+  sel.value = metodo || "Efectivo";
+}
+
 function resetForm() {
   state.items = []; state.editId = null;
+  $("f-pago").querySelectorAll("option[data-legacy]").forEach((o) => o.remove());
   $("pedido-form").reset();
   $("f-fecha").value = state.fecha;
   $("f-envio").value = _cfgCache ? _cfgCache.costo_envio_default : 3000;
@@ -764,7 +848,7 @@ setupAutocomplete("f-cliente", "ac-cliente", async (q) => {
       $("f-direccion").value = c.direccion || "";
       $("f-telefono").value = c.telefono || "";
       $("f-indicaciones").value = c.indicaciones || "";
-      $("f-pago").value = c.ultimo_metodo_pago || "Efectivo";
+      $("f-pago").value = METODOS_FORM.includes(c.ultimo_metodo_pago) ? c.ultimo_metodo_pago : "Efectivo";
       $("f-vuelto").value = "";
       toggleVuelto();
       reapplyPrices();
@@ -847,8 +931,8 @@ function _platoEnSegmento(nombreNorm, segNorm, segWords) {
 function _detectarPago(norm) {
   if (/\btransfer/.test(norm) || /\btransf\b/.test(norm)) return "Transferencia";
   if (/\befectivo\b|\befvo\b|\bcash\b/.test(norm)) return "Efectivo";
-  if (/\bqr\b|mercado ?pago|\bmp\b/.test(norm)) return "QR";
-  if (/posnet|tarjeta|debito|credito|\bpos\b/.test(norm)) return "Posnet";
+  // Mercado Pago se paga transfiriendo al alias. QR y Posnet ya no se usan.
+  if (/mercado ?pago|\bmp\b/.test(norm)) return "Transferencia";
   return null;
 }
 
@@ -1015,10 +1099,8 @@ function _nombreDeRemitente(remitente) {
 // efectivo?" no decide nada; "oki en efectivo" o "vas a transferir al final.
 // Con transferencia te quedaría..." sí.
 const _METODOS_PAGO = [
-  ["Transferencia", /\btransf/],
+  ["Transferencia", /\btransf|mercado ?pago/],
   ["Efectivo", /\b(efectivo|efvo|cash)\b/],
-  ["QR", /\bqr\b|mercado ?pago/],
-  ["Posnet", /posnet|tarjeta|debito|credito/],
 ];
 function _metodosEn(norm) {
   return _METODOS_PAGO.filter(([, re]) => re.test(norm)).map(([m]) => m);
@@ -2079,6 +2161,7 @@ function renderRow(p) {
     <td><input class="inline r-not" value="${escapeAttr(p.notas)}" ${p.anulado ? "disabled" : ""} /></td>
     <td class="nowrap">
       ${p.anulado ? "" : `<button class="btn ghost sm r-ticket" title="Ticket para el repartidor" aria-label="Ticket para el repartidor">🖼</button>`}
+      ${p.anulado ? "" : `<button class="btn ghost sm r-mensaje" title="Copiar mensaje para el cliente" aria-label="Copiar mensaje para el cliente">💬</button>`}
       <button class="btn ghost sm r-edit" title="Editar" aria-label="Editar">✎</button>
       ${p.anulado
         ? `<button class="btn secondary sm r-rest">Restaurar</button> <button class="btn danger sm r-borrar" title="Borrar definitivamente" aria-label="Borrar definitivamente">🗑</button>`
@@ -2108,6 +2191,7 @@ function renderRow(p) {
   tr.querySelector(".r-fac")?.addEventListener("change", (e) => patch(p.id, { facturado: e.target.checked }));
   tr.querySelector(".r-not")?.addEventListener("change", (e) => patch(p.id, { notas: e.target.value }));
   tr.querySelector(".r-ticket")?.addEventListener("click", () => openTicket(p));
+  tr.querySelector(".r-mensaje")?.addEventListener("click", () => copiarMensaje(mensajeDesdePedido(p)));
   tr.querySelector(".r-edit").addEventListener("click", () => editarPedido(p));
   tr.querySelector(".r-anular")?.addEventListener("click", () => anular(p.id));
   tr.querySelector(".r-rest")?.addEventListener("click", () => restaurar(p.id));
@@ -2206,7 +2290,7 @@ function editarPedido(p) {
   $("f-direccion").value = p.cliente_direccion;
   $("f-telefono").value = p.cliente_telefono || "";
   $("f-indicaciones").value = p.indicaciones;
-  $("f-pago").value = p.metodo_pago;
+  setPagoForm(p.metodo_pago);
   $("f-vuelto").value = p.pago_efectivo_detalle;
   fillRepartidorSelect($("f-repartidor"), p.repartidor);
   $("f-hora-programada").value = hhmm(p.hora_salida_programada);
@@ -2756,8 +2840,8 @@ async function loadResumen() {
       <div class="stat"><div class="k">Pedidos</div><div class="v">${r.cantidad}</div></div>
       <div class="stat"><div class="k"><i class="dot dot-efectivo"></i>Efectivo</div><div class="v">${money(r.por_metodo.Efectivo)}</div></div>
       <div class="stat"><div class="k"><i class="dot dot-transferencia"></i>Transferencia</div><div class="v">${money(r.por_metodo.Transferencia)}</div></div>
-      <div class="stat"><div class="k"><i class="dot dot-qr"></i>QR</div><div class="v">${money(r.por_metodo.QR)}</div></div>
-      <div class="stat"><div class="k"><i class="dot dot-posnet"></i>Posnet</div><div class="v">${money(r.por_metodo.Posnet)}</div></div>
+      ${r.por_metodo.QR ? `<div class="stat"><div class="k"><i class="dot dot-qr"></i>QR</div><div class="v">${money(r.por_metodo.QR)}</div></div>` : ""}
+      ${r.por_metodo.Posnet ? `<div class="stat"><div class="k"><i class="dot dot-posnet"></i>Posnet</div><div class="v">${money(r.por_metodo.Posnet)}</div></div>` : ""}
     </div>
     <div class="summary-actions">
       <button class="btn" id="btn-facturar">🧾 Facturar el día</button>

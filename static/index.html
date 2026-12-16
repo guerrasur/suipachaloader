@@ -104,8 +104,6 @@
               <select id="f-pago">
                 <option value="Efectivo">💵 Efectivo</option>
                 <option value="Transferencia">🏦 Transferencia</option>
-                <option value="QR">QR</option>
-                <option value="Posnet">Posnet</option>
               </select>
             </div>
             <div class="field" id="wrap-vuelto">
@@ -169,7 +167,10 @@
           <div class="total-line">
             <div>
               <span class="muted">Total</span>
-              <div class="total-box" id="f-total">$0</div>
+              <div class="total-con-copiar">
+                <div class="total-box" id="f-total">$0</div>
+                <button type="button" class="btn ghost sm" id="btn-copiar-mensaje" title="Copiar mensaje para el cliente" aria-label="Copiar mensaje para el cliente">💬 Copiar mensaje</button>
+              </div>
             </div>
             <div class="row">
               <button type="button" class="btn ghost" id="btn-cancelar">Cancelar</button>
