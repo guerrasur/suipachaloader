@@ -3190,6 +3190,25 @@ $("temas-random").addEventListener("change", (e) => {
 });
 $("temas-cerrar").addEventListener("click", () => $("modal-temas").classList.remove("show"));
 
+// Imagen del día (lógica en static/imagen-diaria.js).
+function renderImagenDiaria() {
+  const I = window.SuipachaImagenDiaria;
+  $("imagen-diaria-activa").checked = I.activa();
+  $("imagen-diaria-otra").disabled = !I.activa() || I.buscando();
+  $("imagen-diaria-estado").textContent = I.buscando() ? "Buscando una imagen apta…" : "";
+}
+async function conBusqueda(accion) {
+  const p = accion();
+  renderImagenDiaria();
+  await p;
+  renderImagenDiaria();
+}
+$("btn-temas").addEventListener("click", renderImagenDiaria);
+$("imagen-diaria-activa").addEventListener("change", (e) =>
+  conBusqueda(() => window.SuipachaImagenDiaria.setActiva(e.target.checked)));
+$("imagen-diaria-otra").addEventListener("click", () =>
+  conBusqueda(() => window.SuipachaImagenDiaria.otra()));
+
 // ----------------------------------------------------- cierre de modales
 // Cada modal cierra por su botón existente (así se preservan los callbacks
 // encadenados, ej. repartidores → plato del día al arrancar).

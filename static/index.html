@@ -430,6 +430,16 @@
         <span>Tema aleatorio cada día (uno distinto al de ayer)</span>
       </label>
       <div class="temas-grid" id="temas-grid"></div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:1rem 0;" />
+      <label class="row" style="align-items:center;gap:.5rem;cursor:pointer;">
+        <input type="checkbox" id="imagen-diaria-activa" />
+        <span>Imagen aleatoria del día (de Imgur)</span>
+      </label>
+      <p class="muted" style="margin:.3rem 0 0;font-size:.85rem;">Aparece en un lugar al azar de la pantalla y cambia cada día. Antes de mostrarla se pasa por un filtro automático de contenido para adultos, muy estricto, pero ningún filtro es infalible. Necesita internet.</p>
+      <div class="row" style="margin-top:.5rem;align-items:center;gap:.5rem;">
+        <button type="button" class="btn ghost sm" id="imagen-diaria-otra">🎲 Otra imagen</button>
+        <small class="muted" id="imagen-diaria-estado"></small>
+      </div>
       <div class="row" style="justify-content:flex-end;margin-top:1rem;">
         <button type="button" class="btn" id="temas-cerrar">Cerrar</button>
       </div>
@@ -559,6 +569,7 @@
   <div id="toasts" aria-live="polite"></div>
 
   <script src="/dropdown.js"></script>
+  <script src="/imagen-diaria.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
