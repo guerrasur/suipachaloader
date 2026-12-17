@@ -776,3 +776,41 @@ tbody tr.fila-elegida > td { background: var(--hover-bg); }
 .dd-opt.dd-disabled { opacity: .45; cursor: default; }
 .dd-vacio { padding: .6rem .55rem; color: var(--muted); font-size: .9em; }
 :root[data-theme="dark"] .dd-opt.dd-sel { color: var(--brand); }
+
+/* ------------------------------------------------------- imagen del día */
+.imagen-diaria {
+  position: fixed; z-index: 40; width: 150px;
+  border-radius: var(--radius-sm); overflow: hidden;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .25); background: var(--card, #fff);
+  opacity: .92; transition: opacity .15s ease, transform .15s ease;
+}
+.imagen-diaria:hover { opacity: 1; transform: scale(1.04); }
+.imagen-diaria img { display: block; width: 100%; max-height: 160px; object-fit: cover; cursor: zoom-in; }
+.imagen-diaria-x {
+  position: absolute; top: 4px; right: 4px; width: 22px; height: 22px;
+  border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff;
+  font-size: .75rem; line-height: 22px; cursor: pointer; opacity: 0; transition: opacity .15s;
+}
+.imagen-diaria:hover .imagen-diaria-x { opacity: 1; }
+.imagen-diaria.pos-arriba-izq { top: 70px; left: 10px; }
+.imagen-diaria.pos-arriba-der { top: 70px; right: 10px; }
+.imagen-diaria.pos-medio-izq { top: 45%; left: 10px; }
+.imagen-diaria.pos-medio-der { top: 45%; right: 10px; }
+.imagen-diaria.pos-abajo-izq { bottom: 10px; left: 10px; }
+/* En la barra de arriba: miniatura a la altura de las pestañas. */
+.imagen-diaria[class*="pos-barra"] {
+  position: static; width: auto; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); flex: none;
+}
+.imagen-diaria[class*="pos-barra"] img { height: 36px; width: auto; max-width: 90px; max-height: none; }
+.imagen-diaria[class*="pos-barra"]:hover { transform: scale(1.08); }
+.imagen-diaria.pos-barra-izq { margin-left: .25rem; }
+.imagen-diaria.pos-barra-centro { margin-left: auto; }
+.imagen-diaria.pos-barra-der { margin-left: auto; }
+.imagen-diaria.pos-barra-der + .tabs { margin-left: 0; }
+.imagen-diaria-grande {
+  position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; gap: .8rem;
+  align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .75); cursor: zoom-out;
+}
+.imagen-diaria-grande img { max-width: 90vw; max-height: 82vh; border-radius: var(--radius-sm); }
+@media print { .imagen-diaria, .imagen-diaria-grande { display: none !important; } }

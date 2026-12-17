@@ -101,6 +101,13 @@ automáticamente. Al arrancar:
   envío si se cobra, el descuento, el total en negrita y el medio de pago. Con
   transferencia agrega el alias y que se aguarda el comprobante; en efectivo
   sin "Paga con" cargado pregunta si paga justo o necesita cambio.
+- **Imagen del día (opcional):** en Configuración → Temas se activa una
+  imagen al azar de Imgur que queda fija todo el día, en un lugar también al
+  azar (en la barra de arriba, al costado del menú, o en el margen si la
+  pantalla es ancha). Antes de mostrarla pasa por un filtro automático de
+  contenido para adultos (NSFWJS, en el navegador) muy estricto, que reduce el
+  riesgo pero no es infalible. Necesita internet; clic para agrandarla u
+  ocultarla hasta el día siguiente.
 - **Tabla del día** editable inline (repartidor, hora de salida, facturado,
   notas), filtros rápidos y navegación entre días.
 - **Salida programada:** un envío puede quedar cargado con una hora prevista de
